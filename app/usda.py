@@ -104,8 +104,7 @@ _MATCH_PRIORITIES: dict[str, list[tuple[list[str], list[str], Optional[str]]]] =
         (["fat"], ["saturated", "unsaturated", "trans", "monounsaturated", "polyunsaturated"], None),
     ],
     "fiber_100g": [
-        (["fiber", "total"], [], None),
-        (["fiber"], ["soluble", "insoluble"], None),
+        (["fiber, total dietary"], [], None),
     ],
     "sugar_100g": [
         (["sugars", "total"], ["added"], None),
