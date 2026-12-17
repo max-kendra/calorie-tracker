@@ -10,7 +10,7 @@ from app.barcode import decode_barcode_from_image_bytes
 from app.media import save_compressed_jpeg
 from app.search import multi_column_search_filter, relevance_rank
 from app.database import get_db
-from app.models import Item, ItemGroceryStore, ServingSize
+from app.models import Item, ItemGroceryStore, Log, Recipe, RecipeIngredient, ServingSize
 from app.ocr import extract_label_from_image
 from app.ocr_metrics import record_ocr_scan
 from app.schemas import (
@@ -313,11 +313,36 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found")
 
-    # Note: FK constraints (no ON DELETE CASCADE configured on
-    # recipe_ingredients/logs/meal_plans -> items) will reject this if the
-    # item is still referenced anywhere — that's deliberate for now, so we
-    # don't silently orphan historical logs. Revisit if this becomes
-    # annoying in practice.
+    # Logs and recipe ingredients reference items with no ON DELETE rule,
+    # so deleting a referenced item would fail with a bare 500. Check
+    # first and say what is still using it instead.
+    log_count = db.query(func.count(Log.id)).filter(Log.item_id == item_id).scalar() or 0
+    recipe_names = [
+        name
+        for (name,) in db.query(Recipe.name)
+        .join(RecipeIngredient, RecipeIngredient.recipe_id == Recipe.recipe_id)
+        .filter(RecipeIngredient.item_id == item_id)
+        .order_by(Recipe.name)
+        .all()
+    ]
+    if log_count or recipe_names:
+        reasons = []
+        if log_count:
+            reasons.append(f"{log_count} logged {'entry' if log_count == 1 else 'entries'}")
+        if recipe_names:
+            shown = ", ".join(recipe_names[:3]) + (f" and {len(recipe_names) - 3} more" if len(recipe_names) > 3 else "")
+            reasons.append(f"{'the recipe' if len(recipe_names) == 1 else 'the recipes'} {shown}")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Can't delete \"{item.name}\": it's still used in {' and '.join(reasons)}.",
+        )
+
+    # items.last_logged_serving_size_id points at one of this item's own
+    # serving sizes, which are deleted along with it; clear it first so
+    # the serving-size rows can go.
+    item.last_logged_serving_size_id = None
+    db.flush()
+
     db.delete(item)
     db.commit()
     return None
