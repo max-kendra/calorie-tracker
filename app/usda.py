@@ -47,24 +47,40 @@ import httpx
 FDC_BASE_URL = "https://api.nal.usda.gov/fdc/v1"
 
 
-def _normalize_nutrient_entry(entry: dict) -> tuple[str, str, float] | None:
-    """Returns (name, unit, amount) regardless of which of FDC's two
-    nutrient shapes this entry uses, or None if it doesn't match either."""
+def _normalize_nutrient_entry(entry: dict) -> tuple[str, str, float, str] | None:
+    """Returns (name, unit, amount, number) regardless of which of FDC's
+    two nutrient shapes this entry uses, or None if it doesn't match
+    either. number is FDC's stable nutrient number ("" if absent)."""
     if "nutrient" in entry and "amount" in entry:
         nutrient = entry.get("nutrient") or {}
         name = nutrient.get("name")
         unit = nutrient.get("unitName")
+        number = nutrient.get("number")
         amount = entry.get("amount")
     elif "nutrientName" in entry and "value" in entry:
         name = entry.get("nutrientName")
         unit = entry.get("unitName")
+        number = entry.get("nutrientNumber")
         amount = entry.get("value")
     else:
         return None
 
     if name is None or amount is None:
         return None
-    return name, (unit or ""), amount
+    return name, (unit or ""), amount, str(number or "")
+
+
+# FDC's stable nutrient numbers, tried before any name matching.
+_NUTRIENT_NUMBERS: dict[str, tuple[str, ...]] = {
+    "kcal_100g": ("208", "957", "958"),
+    "protein_100g": ("203",),
+    "fat_100g": ("204",),
+    "carbs_100g": ("205",),
+    "fiber_100g": ("291",),
+    "sugar_100g": ("269",),
+    "saturated_fat_100g": ("606",),
+    "sodium_mg_100g": ("307",),
+}
 
 
 # Each macro maps to a list of (required_phrases, excluded_phrases,
@@ -125,9 +141,20 @@ def extract_macros(food_nutrients: list[dict]) -> dict:
     macros: dict = {}
 
     for field_name, priority_list in _MATCH_PRIORITIES.items():
+        wanted = _NUTRIENT_NUMBERS.get(field_name, ())
+        for wanted_number in wanted:
+            for _name, _unit, amount, number in normalized_entries:
+                if number == wanted_number:
+                    macros[field_name] = Decimal(str(amount))
+                    break
+            if field_name in macros:
+                break
+        if field_name in macros:
+            continue
+
         for required_phrases, excluded_phrases, required_unit in priority_list:
             found = False
-            for name, unit, amount in normalized_entries:
+            for name, unit, amount, _number in normalized_entries:
                 name_lower = name.lower()
 
                 if not all(p in name_lower for p in required_phrases):
@@ -163,6 +190,11 @@ def extract_macros(food_nutrients: list[dict]) -> dict:
     # subtracted when both were actually found - if fiber wasn't
     # confidently matched, carbs is left as USDA reported it rather than
     # guessing at what a missing subtraction should be.
+    if "carbs_100g" in macros and "fiber_100g" in macros and macros["fiber_100g"] > macros["carbs_100g"]:
+        # Fiber is a subset of total carbs, so this means a wrong match;
+        # leave it blank for manual entry rather than store nonsense.
+        del macros["fiber_100g"]
+
     if "carbs_100g" in macros and "fiber_100g" in macros:
         macros["carbs_100g"] = max(macros["carbs_100g"] - macros["fiber_100g"], Decimal("0"))
 
