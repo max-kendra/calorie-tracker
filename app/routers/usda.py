@@ -36,7 +36,10 @@ def _usda_error_detail(e: Exception) -> str:
             "other DEMO_KEY user - get a free personal key at "
             "https://fdc.nal.usda.gov/api-key-signup and set it as USDA_API_KEY."
         )
-    return f"USDA FoodData Central request failed: {e}"
+    if isinstance(e, httpx.HTTPStatusError):
+        body = e.response.text.strip().replace("\n", " ")[:300]
+        return f"USDA FoodData Central returned {e.response.status_code}: {body or e.response.reason_phrase}"
+    return f"USDA FoodData Central request failed ({type(e).__name__})"
 
 
 @router.get("/search", response_model=list[UsdaFoodSummaryOut])
