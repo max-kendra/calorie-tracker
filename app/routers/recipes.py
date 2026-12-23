@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.auth import require_api_key
 from app.database import get_db
-from app.models import Item, Recipe, RecipeComponent, RecipeIngredient, RecipeStep
+from app.models import Item, Log, Recipe, RecipeComponent, RecipeIngredient, RecipeStep
 from app.nutrition import (
     ceil_int,
     compute_item_totals,
@@ -267,8 +267,15 @@ def delete_recipe(recipe_id: int, db: Session = Depends(get_db)):
             status_code=status.HTTP_409_CONFLICT,
             detail="This recipe is used in a saved meal - remove it from the meal first",
         )
-    # FK constraint blocks this if any `logs` row still references this
-    # recipe — deliberate, same protection as item deletes.
+    logged = db.query(func.count(Log.id)).filter(Log.recipe_id == recipe_id).scalar() or 0
+    if logged:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Can't delete \"{recipe.name}\": it's still used in {logged} logged "
+                f"entr{'y' if logged == 1 else 'ies'}. Delete those log entries first."
+            ),
+        )
     db.delete(recipe)
     db.commit()
     return None
