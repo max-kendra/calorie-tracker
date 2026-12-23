@@ -5,7 +5,7 @@ function Assert-Success($stepName) {
     }
 }
 
-$PiHost = "adytum.local"
+$PiHost = "max@adytum"
 $RemoteDir = "/mnt/data/calorie-tracker"
 $WorkflowFile = "build.yml"
 

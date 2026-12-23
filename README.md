@@ -36,7 +36,7 @@ This builds the image for `linux/arm64`, ships it to the Pi over `scp`, loads it
 Migrations don't run automatically. After a deploy that includes one:
 
 ```bash
-ssh adytum.local "cd /mnt/data/calorie-tracker && docker compose exec api alembic upgrade head"
+ssh max@adytum "cd /mnt/data/calorie-tracker && docker compose exec api alembic upgrade head"
 ```
 
 Check `alembic current` (applied to this database) vs. `alembic heads` (what exists in the image) if something seems off.
